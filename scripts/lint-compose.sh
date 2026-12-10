@@ -142,8 +142,10 @@ for CF in $CONTAINERFILES; do
 done
 
 if [ -n "$compose_freshports" ] && [ -n "$first_title" ]; then
-  app_name=$(echo "$first_title" | tr '[:upper:]' '[:lower:]')
-  if ! echo "$compose_freshports" | grep -qiF "$app_name"; then
+  app_name=$(printf '%s' "$first_title" | tr '[:upper:]' '[:lower:]')
+  app_slug=$(printf '%s' "$app_name" | tr ' ' '-')
+  if ! printf '%s' "$compose_freshports" | grep -qiF "$app_name" \
+     && ! printf '%s' "$compose_freshports" | grep -qiF "$app_slug"; then
     info "freshports_url ($compose_freshports) doesn't reference the app name — verify it exists"
   fi
 fi
@@ -177,7 +179,7 @@ done
 # .gitignore covers the default case; this catches `git add -f` or a path the
 # repo tracked before the toolkit was installed. See .porting/shipped-files.md.
 if git rev-parse --git-dir >/dev/null 2>&1; then
-  stowaways=$(git ls-files -- scripts .porting .claude CLAUDE.md AGENTS.md \
+  stowaways=$(git ls-files -- scripts .porting .claude CLAUDE.md .agents GEMINI.md AGENTS.md \
               PORT-BRIEF.md PROCESS-LOG.md RUN-RECORD.md BUILD-NOTES.md WIP.md \
               JOURNAL.log build.log cit-output.log .cit-passed 2>/dev/null)
   if [ -n "$stowaways" ]; then

@@ -2,9 +2,12 @@
 # Install or refresh the daemonless porting toolkit into an image repo.
 #
 # Usage, from the image repo root:
-#   /path/to/porting-toolkit/install.sh                  # first install
-#   /path/to/porting-toolkit/install.sh --refresh        # update an existing install
-#   /path/to/porting-toolkit/install.sh --agent none     # neutral files + git rails only
+#   /path/to/porting-toolkit/install.sh                      # first install (all adapters)
+#   /path/to/porting-toolkit/install.sh --refresh            # update an existing install
+#   /path/to/porting-toolkit/install.sh --agent claude-code  # Claude Code adapter only
+#   /path/to/porting-toolkit/install.sh --agent antigravity  # Antigravity adapter only
+#   /path/to/porting-toolkit/install.sh --agent all          # all adapters (default)
+#   /path/to/porting-toolkit/install.sh --agent none         # neutral files + git rails only
 #   /path/to/porting-toolkit/install.sh --list-agents
 #
 # What lands where:
@@ -24,15 +27,21 @@ set -e
 TOOLKIT_DIR="$(cd "$(dirname "$0")" && pwd)"
 TARGET_DIR="$(pwd)"
 REFRESH=false
-AGENT=claude-code
+AGENT=all
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --refresh)     REFRESH=true; shift ;;
-    --agent)       AGENT="$2"; shift 2 ;;
+    --agent)
+      [ $# -ge 2 ] || { echo "ERROR: --agent requires a value" >&2; exit 2; }
+      AGENT="$2"; shift 2 ;;
     --agent=*)     AGENT="${1#--agent=}"; shift ;;
-    --list-agents) ls "$TOOLKIT_DIR/adapters"; exit 0 ;;
-    -h|--help)     sed -n '2,20p' "$0"; exit 0 ;;
+    --list-agents)
+      for d in "$TOOLKIT_DIR"/adapters/*/; do
+        [ -d "$d" ] && basename "$d"
+      done
+      exit 0 ;;
+    -h|--help)     sed -n '2,23p' "$0"; exit 0 ;;
     *)             echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -42,14 +51,51 @@ if [ "$TOOLKIT_DIR" = "$TARGET_DIR" ]; then
   exit 1
 fi
 
-if [ "$AGENT" != none ] && [ ! -d "$TOOLKIT_DIR/adapters/$AGENT" ]; then
-  available=""
-  for d in "$TOOLKIT_DIR"/adapters/*/; do
-    [ -d "$d" ] && available="$available $(basename "$d")"
-  done
-  echo "ERROR: no adapter '$AGENT'. Available:${available:- none}" >&2
-  echo "       Use --agent none to install the neutral files and git rails only." >&2
+# Resolve comma-separated or 'all'/'none' agent specification into space-separated list.
+AGENTS_TO_INSTALL=""
+if [ -z "$AGENT" ]; then
+  echo "ERROR: --agent cannot be empty (use 'all', 'none', or a comma-separated adapter list)" >&2
   exit 2
+elif [ "$AGENT" = none ]; then
+  AGENTS_TO_INSTALL=""
+elif [ "$AGENT" = all ]; then
+  for d in "$TOOLKIT_DIR"/adapters/*/; do
+    [ -d "$d" ] && AGENTS_TO_INSTALL="$AGENTS_TO_INSTALL $(basename "$d")"
+  done
+  AGENTS_TO_INSTALL="${AGENTS_TO_INSTALL# }"
+else
+  OLD_IFS="$IFS"
+  set -f
+  IFS=,
+  for a in $AGENT; do
+    case "$a" in
+      ''|.|..|*/*)
+        IFS="$OLD_IFS"; set +f
+        echo "ERROR: invalid adapter name '$a'" >&2
+        exit 2 ;;
+    esac
+    if [ ! -d "$TOOLKIT_DIR/adapters/$a" ]; then
+      IFS="$OLD_IFS"; set +f
+      available=""
+      for d in "$TOOLKIT_DIR"/adapters/*/; do
+        [ -d "$d" ] && available="$available $(basename "$d")"
+      done
+      echo "ERROR: no adapter '$a'. Available:${available:- none} (plus 'all' or 'none')" >&2
+      echo "       Use --agent none to install the neutral files and git rails only." >&2
+      exit 2
+    fi
+    case " $AGENTS_TO_INSTALL " in
+      *" $a "*) ;;
+      *) AGENTS_TO_INSTALL="$AGENTS_TO_INSTALL $a" ;;
+    esac
+  done
+  IFS="$OLD_IFS"
+  set +f
+  AGENTS_TO_INSTALL="${AGENTS_TO_INSTALL# }"
+  if [ -z "$AGENTS_TO_INSTALL" ]; then
+    echo "ERROR: --agent did not select any adapter" >&2
+    exit 2
+  fi
 fi
 
 # .git is a directory in a normal clone and a file in a worktree; ask git.
@@ -90,50 +136,79 @@ echo "[toolkit] Installed scripts/ (build, cit-with-logs, lint-compose)"
 
 # ---- Git rails (hold no matter what drives the repo) ------------------------
 if $IN_GIT; then
-  HOOKS_DIR=$(git rev-parse --git-path hooks)
-  mkdir -p "$HOOKS_DIR"
   if ! git rev-parse HEAD >/dev/null 2>&1; then
     echo "WARNING: repo has no commits yet — make an initial commit before starting a port" >&2
     echo "         (branch-off-upstream rules and the pre-push rail assume one)" >&2
   fi
-  if [ -f "$HOOKS_DIR/pre-push" ] && ! grep -q 'cit-passed' "$HOOKS_DIR/pre-push" 2>/dev/null; then
-    echo "WARNING: existing $HOOKS_DIR/pre-push left untouched — add the .cit-passed check to it manually" >&2
+  CUSTOM_HOOKS=$(git config --get core.hooksPath 2>/dev/null || true)
+  if [ -n "$CUSTOM_HOOKS" ]; then
+    echo "WARNING: git core.hooksPath is set ($CUSTOM_HOOKS) — leaving global hooks untouched" >&2
+    echo "         Add the .cit-passed check from $TOOLKIT_DIR/scripts/pre-push.git-hook manually if desired." >&2
   else
-    cp "$TOOLKIT_DIR/scripts/pre-push.git-hook" "$HOOKS_DIR/pre-push"
-    chmod +x "$HOOKS_DIR/pre-push"
-    echo "[toolkit] Installed git pre-push rail (blocks push without a CIT pass)"
+    HOOKS_DIR=$(git rev-parse --git-path hooks)
+    if [ -f "$HOOKS_DIR/pre-push" ] && ! grep -q 'cit-passed' "$HOOKS_DIR/pre-push" 2>/dev/null; then
+      echo "WARNING: existing $HOOKS_DIR/pre-push left untouched — add the .cit-passed check to it manually" >&2
+    elif mkdir -p "$HOOKS_DIR" 2>/dev/null \
+         && cp "$TOOLKIT_DIR/scripts/pre-push.git-hook" "$HOOKS_DIR/pre-push" 2>/dev/null \
+         && chmod +x "$HOOKS_DIR/pre-push" 2>/dev/null; then
+      echo "[toolkit] Installed git pre-push rail (blocks push without a CIT pass)"
+    else
+      echo "WARNING: could not write $HOOKS_DIR/pre-push — pre-push git rail skipped" >&2
+    fi
   fi
 fi
 
-# ---- Per-agent adapter (optional) -------------------------------------------
-case "$AGENT" in
-  none)
-    echo "[toolkit] Skipped agent adapter (--agent none)"
-    ;;
-  claude-code)
-    SRC="$TOOLKIT_DIR/adapters/claude-code"
-    if [ "$REFRESH" = true ] && [ -f .claude/settings.local.json ]; then
-      cp .claude/settings.local.json "$TARGET_DIR/.settings.local.json.bak"
-    fi
-    for dir in agents hooks skills; do
-      mkdir -p ".claude/$dir"
-      cp -R "$SRC/$dir/." ".claude/$dir/"
-    done
-    cp "$SRC/settings.json" .claude/settings.json
-    chmod +x .claude/hooks/*.sh
-    if [ -f "$TARGET_DIR/.settings.local.json.bak" ]; then
-      mv "$TARGET_DIR/.settings.local.json.bak" .claude/settings.local.json
-      echo "[toolkit] Restored .claude/settings.local.json"
-    fi
-    [ -f CLAUDE.md ] || cp "$SRC/CLAUDE.md" CLAUDE.md
-    echo "[toolkit] Installed .claude/ (skills, subagents, hooks, settings)"
-    # Weak-model safety depends on the rails actually landing — verify, loudly.
-    if [ ! -x .claude/hooks/enforce-background-build.sh ]; then
-      echo "ERROR: hooks did not install correctly — do not start a port until fixed" >&2
-      exit 1
-    fi
-    ;;
-esac
+# ---- Per-agent adapter(s) (optional) ----------------------------------------
+if [ -z "$AGENTS_TO_INSTALL" ]; then
+  echo "[toolkit] Skipped agent adapter (--agent none)"
+else
+  for a in $AGENTS_TO_INSTALL; do
+    case "$a" in
+      claude-code)
+        SRC="$TOOLKIT_DIR/adapters/claude-code"
+        if [ "$REFRESH" = true ] && [ -f .claude/settings.local.json ]; then
+          cp .claude/settings.local.json "$TARGET_DIR/.settings.local.json.bak"
+        fi
+        for dir in agents hooks skills; do
+          mkdir -p ".claude/$dir"
+          cp -R "$SRC/$dir/." ".claude/$dir/"
+        done
+        cp "$SRC/settings.json" .claude/settings.json
+        chmod +x .claude/hooks/*.sh
+        if [ -f "$TARGET_DIR/.settings.local.json.bak" ]; then
+          mv "$TARGET_DIR/.settings.local.json.bak" .claude/settings.local.json
+          echo "[toolkit] Restored .claude/settings.local.json"
+        fi
+        [ -f CLAUDE.md ] || cp "$SRC/CLAUDE.md" CLAUDE.md
+        echo "[toolkit] Installed .claude/ (skills, subagents, hooks, settings)"
+        # Weak-model safety depends on the rails actually landing — verify, loudly.
+        if [ ! -x .claude/hooks/enforce-background-build.sh ]; then
+          echo "ERROR: Claude Code hooks did not install correctly — do not start a port until fixed" >&2
+          exit 1
+        fi
+        ;;
+      antigravity)
+        SRC="$TOOLKIT_DIR/adapters/antigravity"
+        for dir in hooks skills; do
+          mkdir -p ".agents/$dir"
+          cp -R "$SRC/$dir/." ".agents/$dir/"
+        done
+        cp "$SRC/hooks.json" .agents/hooks.json
+        chmod +x .agents/hooks/*.sh
+        echo "[toolkit] Installed .agents/ (skills, hooks, hooks.json)"
+        # Weak-model safety depends on the rails actually landing — verify, loudly.
+        if [ ! -x .agents/hooks/enforce-background-build.sh ] || [ ! -f .agents/hooks.json ]; then
+          echo "ERROR: Antigravity hooks did not install correctly — do not start a port until fixed" >&2
+          exit 1
+        fi
+        ;;
+      *)
+        echo "ERROR: unsupported adapter '$a'" >&2
+        exit 2
+        ;;
+    esac
+  done
+fi
 
 # ---- Keep the image repo pristine -------------------------------------------
 # A finished image repo ships the image, not the porting scaffolding; see
@@ -145,26 +220,40 @@ if $IN_GIT; then
 else
   IGNORE_FILE=.gitignore
 fi
+IGNORE_PATTERNS="/scripts/ /.porting/ /.claude/ /CLAUDE.md /.agents/ /GEMINI.md /AGENTS.md /PORT-BRIEF.md /PROCESS-LOG.md /RUN-RECORD.md /BUILD-NOTES.md /WIP.md /sbom-results/ JOURNAL.log build.log cit-output.log .cit-passed"
 if ! grep -qF 'porting-toolkit artifacts' "$IGNORE_FILE" 2>/dev/null; then
   {
     echo ""
     echo "# --- porting-toolkit artifacts (not part of the image) ---"
     echo "# See .porting/shipped-files.md."
-    for p in /scripts/ /.porting/ /.claude/ /CLAUDE.md /AGENTS.md /PORT-BRIEF.md \
-             /PROCESS-LOG.md /RUN-RECORD.md /BUILD-NOTES.md /WIP.md /sbom-results/ \
-             JOURNAL.log build.log cit-output.log .cit-passed; do
+    for p in $IGNORE_PATTERNS; do
       echo "$p"
     done
   } >> "$IGNORE_FILE"
   echo "[toolkit] Added the porting-artifact ignore rules to $IGNORE_FILE"
 else
-  echo "[toolkit] $IGNORE_FILE already has the porting-artifact ignore rules"
+  added=0
+  for p in $IGNORE_PATTERNS; do
+    if ! grep -qxF "$p" "$IGNORE_FILE" 2>/dev/null; then
+      if [ "$added" -eq 0 ] && [ -s "$IGNORE_FILE" ] && [ -n "$(tail -c 1 "$IGNORE_FILE")" ]; then
+        echo "" >> "$IGNORE_FILE"
+      fi
+      echo "$p" >> "$IGNORE_FILE"
+      added=$((added + 1))
+    fi
+  done
+  if [ "$added" -gt 0 ]; then
+    echo "[toolkit] Appended $added new ignore rule(s) to $IGNORE_FILE"
+  else
+    echo "[toolkit] $IGNORE_FILE already has the porting-artifact ignore rules"
+  fi
 fi
 
 # Ignore rules do not apply to files already tracked — say so loudly.
 if $IN_GIT && git rev-parse HEAD >/dev/null 2>&1; then
-  tracked=$(git ls-files -- scripts .porting .claude CLAUDE.md AGENTS.md \
-            PORT-BRIEF.md PROCESS-LOG.md RUN-RECORD.md BUILD-NOTES.md WIP.md 2>/dev/null | head -5)
+  tracked=$(git ls-files -- scripts .porting .claude CLAUDE.md .agents GEMINI.md AGENTS.md \
+            PORT-BRIEF.md PROCESS-LOG.md RUN-RECORD.md BUILD-NOTES.md WIP.md \
+            JOURNAL.log build.log cit-output.log .cit-passed 2>/dev/null | head -5)
   if [ -n "$tracked" ]; then
     echo "WARNING: these porting artifacts are already TRACKED by git — ignore rules do not apply:" >&2
     echo "$tracked" | sed 's/^/           /' >&2

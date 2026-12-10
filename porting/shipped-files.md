@@ -35,7 +35,7 @@ produced, not part of the image.
 |---|---|---|
 | `scripts/` | `build.sh`, `cit-with-logs.sh`, `lint-compose.sh`, `smoke-test.sh` | **0/16 repos ship a `scripts/` directory.** These drive and gate the port; they are not part of the image, and they come from the toolkit, so committing them forks a copy that goes stale |
 | `.porting/` | the process, cookbook, prompts, templates | toolkit content — installed, refreshed, never vendored into a PR |
-| `.claude/`, `CLAUDE.md`, and any other adapter files | agent integration | one agent's config has no place in a shared image repo |
+| `.claude/`, `CLAUDE.md`, `.agents/`, `GEMINI.md`, and any other adapter files | agent integration | one agent's config has no place in a shared image repo |
 | `AGENTS.md` | per-image agent entry point | same reason; regenerate it with `install.sh` when you next work on the repo |
 | `PORT-BRIEF.md` | the Phase 0/1 plan | an input to the port |
 | `PROCESS-LOG.md`, `RUN-RECORD.md` | what happened, what it cost | evidence the submitter writes the PR description **from**; don't commit them |
