@@ -304,6 +304,27 @@ not the prose in `configuration.md`.
 so a misplaced key is a hard failure rather than a silently ignored one — which is
 the good outcome, provided something runs the validator. See the entry above.
 
+### `StopSignal SIGTERM failed to stop container <name> in <N> seconds, resorting to SIGKILL` (Loki `module=analytics`)
+**Cause:** Loki's default usage-analytics module (`module=analytics`) stays open
+for ~40 s after startup before exiting on `SIGTERM`, outliving `podman stop`'s
+default 10 s (and even `-t 15`) grace window when a container is stopped shortly
+after boot. `podman stop` still exits 0 after `SIGKILL`, so a smoke test that
+only checks exit status silently passes an unclean shutdown.
+**Fix:** disable usage analytics in the shipped default config template
+(`loki.yaml.default`):
+```yaml
+analytics:
+  reporting_enabled: false
+```
+and assert in `scripts/smoke-test.sh` that `podman stop` stderr does not contain
+`SIGKILL` and that container logs report clean exit (`Loki stopped`).
+**Why:** disabling the background telemetry module removes the ~40 s shutdown
+blocker so `base-exec`'s direct `SIGTERM` stops Loki cleanly within seconds
+(verified on `grafana-loki3` 3.7.2_9, both `arm64` and `amd64`, 2026-12-10).
+More generally, when a `base-exec` container receives `SIGTERM` cleanly in logs
+but still hits `SIGKILL`, check for a background telemetry or flush goroutine
+holding shutdown open past `podman stop`'s timeout.
+
 ### An image whose app binds a privileged port (<1024) on FreeBSD must run as root
 **Cause:** FreeBSD reserves ports below 1024 to root and has **no capability
 mechanism** to delegate a single port. Linux images solve this with

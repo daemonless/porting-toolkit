@@ -4,8 +4,8 @@ Shared AGENTS configuration for porting upstream apps to FreeBSD daemonless OCI
 images. The procedure, cookbook and checks are plain files and shell scripts, so
 they are not tied to one assistant; per-agent integration is an optional adapter.
 
-Claude Code is the only agent this has been run with so far — an adapter ships
-for it. Other agents are untested; see
+Adapters ship for **Claude Code** and **Antigravity** (and `--agent all`
+installs both side by side without conflict). Other agents are untested; see
 [`AGENTS.md`](AGENTS.md#which-agent).
 
 Start by reading the [Daemonless LLM / AI Contribution
@@ -27,7 +27,7 @@ human writes the PR description.
 | [`porting/prompts/`](porting/prompts/) | Three fresh-context roles: upstream research, stubborn-error deep-dive, pre-PR provenance audit |
 | [`porting/templates/`](porting/templates/) | PORT-BRIEF, BUILD-NOTES, PROCESS-LOG, RUN-RECORD, PR body, smoke test, per-image `AGENTS.md` |
 | [`scripts/`](scripts/) | `build.sh` (the only sanctioned build entry), `cit-with-logs.sh` (CIT + smoke + log capture), `lint-compose.sh` (metadata + quality floors), `pre-push.git-hook` (agent-agnostic CIT rail) |
-| [`adapters/`](adapters/) | Optional per-agent in-session enforcement (currently: Claude Code) |
+| [`adapters/`](adapters/) | Optional per-agent in-session enforcement (Claude Code, Antigravity) |
 | [`docs/testing-the-toolkit.md`](docs/testing-the-toolkit.md) | The weak-model test protocol: can a mid-tier model complete a port on these docs alone? |
 | [`install.sh`](install.sh) | Copy the toolkit into an image repo |
 
@@ -37,8 +37,10 @@ human writes the PR description.
 
 ```sh
 # from the image repo root:
-/path/to/porting-toolkit/install.sh                 # with the Claude Code adapter
-/path/to/porting-toolkit/install.sh --agent none    # neutral files + git rails only
+/path/to/porting-toolkit/install.sh                      # all adapters (Claude Code + Antigravity)
+/path/to/porting-toolkit/install.sh --agent claude-code  # Claude Code adapter only
+/path/to/porting-toolkit/install.sh --agent antigravity  # Antigravity adapter only
+/path/to/porting-toolkit/install.sh --agent none         # neutral files + git rails only
 /path/to/porting-toolkit/install.sh --list-agents
 ```
 

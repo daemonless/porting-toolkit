@@ -49,7 +49,8 @@ capabilities and names the substitution where an agent lacks one — see
 
 | Agent | Status |
 |---|---|
-| Claude Code | The only agent the process has been run with. An adapter ships. One cold weak-model run has passed (rung 3, 2026-09-28); rungs 4 and 5 are untested — see [`docs/testing-the-toolkit.md`](docs/testing-the-toolkit.md) |
+| Claude Code | Exercised. Adapter ships (`adapters/claude-code/`). One cold weak-model run has passed (rung 3, 2026-09-28); rungs 4 and 5 are untested — see [`docs/testing-the-toolkit.md`](docs/testing-the-toolkit.md) |
+| Antigravity | Exercised (`loki` on `arm64` + `amd64`, 2026-12-10). Adapter ships (`adapters/antigravity/`). Installs `.agents/skills/` + `.agents/hooks.json` alongside `AGENTS.md` |
 | Anything else | **Untested.** The docs are written to be neutral and the gates are plain shell, but no one has yet completed a port with another agent |
 
 Treat "works with any agent" as the design intent, not a tested claim. If you
@@ -67,8 +68,9 @@ patch.
 | pre-push git hook | any push whose commit tree differs from the tree recorded in `.cit-passed` |
 
 [`adapters/`](adapters/) adds *in-session* enforcement for agents that support
-it (for Claude Code: hooks that block foreground builds, edits to any
-generated `Containerfile*`, and `gh pr create`). Adapters are a convenience layer. If your agent has
+it (for Claude Code and Antigravity: hooks that block foreground builds, edits
+to any generated `Containerfile*`, and `gh pr create`, plus automatic
+`JOURNAL.log` capture). Adapters are a convenience layer. If your agent has
 no adapter, the gates above still hold, and the process is unchanged.
 
 To contribute an adapter, see [`CONTRIBUTING.md`](CONTRIBUTING.md#adding-an-agent-adapter).
