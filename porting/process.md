@@ -71,6 +71,24 @@ deviate from them even when you believe you see a shortcut.
   (deps, runtime, traps), re-verify only the pinned tag is still the latest
   release, skip the research phase, and go straight to Phase 2.
 
+## Choosing a fix
+When upstream adds a component that breaks on FreeBSD, check first whether
+FreeBSD already provides it. Then:
+1. If base or pkg ships the component (libc's malloc is jemalloc; OpenSSL, zstd
+   and sqlite come from base or pkg), gate the bundled copy out on FreeBSD with
+   `target_os = "freebsd"`, a build tag or a feature flag, and use the system's.
+2. Prefer removing the component to configuring it. Configure-time cache
+   variables and environment settings that make a bundled copy coexist are a
+   last resort. Do not use a workaround another project tried and reverted.
+3. Change the one line that pulls the component in, and guard that the change
+   applied (`! grep` for the old line).
+4. If upstream added the component for a reason, get the same effect from the
+   system's copy (for example `MALLOC_CONF` on libc's jemalloc).
+5. Check the built binary (`readelf`, `nm`) and fail the build if the bad state
+   comes back. Mark the change `# PIN:` with the condition for removing it.
+
+Worked example: cookbook "Rust binary segfaults inside libc's malloc".
+
 ## Phase 0 — Intake
 - **Check the directory name FIRST — before `dbuild init`, before anything.** It
   becomes the image name (operating rule 8), it is wrong from the first

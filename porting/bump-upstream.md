@@ -31,6 +31,11 @@ For each file in `patches/`:
 1. Diff the upstream dependency file (package.json, requirements.txt, go.mod) between old and new tag.
 2. For any new compiled/native deps, check FreeBSD availability (cookbook first, then `pkg rquery`).
 3. Flag any new blockers before building.
+4. Also diff the platform gates (`cfg(...)`, build tags, `if sys.platform`).
+   A dependency gated as "not Windows" or "not MSVC" lands on FreeBSD even if
+   upstream only tested Linux. Treat a new global allocator, bundled C library
+   or TLS backend as a native dep even when it builds cleanly: these can pass
+   CIT and fail hours later in production.
 
 ## Phase 4 — Update + build + CIT
 1. Update the `ARG <APP>_VERSION` in `Containerfile.j2` (a pkg image has no pin: the version comes from the package, so a bump is a rebuild).
