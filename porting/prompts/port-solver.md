@@ -19,6 +19,10 @@ Method:
    - For a runtime crash: read the captured container logs (see `.porting/cit-and-logs.md`); trace the failing call to upstream source.
    - Confirm against upstream issues / FreeBSD ports if relevant.
 4. Verify your hypothesis is FreeBSD-specific (don't fix a non-bug).
+5. Before recommending a workaround, check whether FreeBSD base or pkg already
+   provides what the failing component brings. If it does, the fix is to gate
+   the component out on FreeBSD and use the system's copy. See
+   [`process.md` § Choosing a fix](../process.md#choosing-a-fix).
 
 Return:
 ```

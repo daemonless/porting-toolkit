@@ -132,6 +132,28 @@ Cloned/COPY'd source often lands as `root:wheel 700`; the unprivileged runtime u
 
 ---
 
+## Rust
+
+### Rust binary segfaults inside libc's malloc: `exited on signal 11 (core dumped)`, hours after start
+**Signature:** CIT passes, then the server dies with SIGSEGV after minutes or hours, usually soon after worker threads go idle. The core shows a `jemalloc_bg_thd` thread and the crash frame in libc. Check the binary:
+```sh
+readelf -Ws target/release/<bin> | grep -E ' (_malloc_thread_cleanup|_malloc_prefork|_malloc_postfork)$'
+```
+Any hit confirms it.
+**Cause:** `tikv-jemallocator` (0.6) as the global allocator. On FreeBSD its bundled jemalloc defines libc's private libthr hooks, which replace libc's own. libc's jemalloc is never told when a thread exits, and C code that still uses libc malloc crashes later (jemalloc/jemalloc#2969, #3055). Upstreams add it on `cfg(not(target_env = "msvc"))`, which includes FreeBSD.
+**Fix:** gate it out on FreeBSD and use libc's allocator, which is already jemalloc. Keep upstream's tuning with `MALLOC_CONF`:
+```dockerfile
+# PIN: FreeBSD libc is already jemalloc; gate out tikv-jemallocator until upstream excludes FreeBSD (jemalloc#3055)
+RUN sed -i '' 's/cfg(not(target_env = "msvc"))/cfg(all(not(target_env = "msvc"), not(target_os = "freebsd")))/g' \
+        crates/server/Cargo.toml crates/server/src/main.rs && \
+    ! grep -q 'cfg(not(target_env = "msvc"))' crates/server/Cargo.toml crates/server/src/main.rs
+RUN cargo build --release ... && \
+    ! readelf -Ws target/release/<bin> | grep -Eq ' (_malloc_thread_cleanup|_malloc_prefork|_malloc_postfork)$'
+ENV MALLOC_CONF="dirty_decay_ms:5000,muzzy_decay_ms:5000"
+```
+Adjust the file paths and the `cfg` string to the app. Drop `gmake` from build packages if it was only there for jemalloc.
+**Why:** one allocator, nothing bundled to drift. The configure-variable workaround (`ac_cv_func__malloc_thread_cleanup=no`) also stops the crash but keeps two jemallocs in the process, and Redis reverted it in favour of a jemalloc patch. Seen in bichon 2.4.9: daemonless/bichon `ec0dc2a`.
+
 ## General daemonless / dbuild patterns
 
 ### Catalogue metadata: set `x-daemonless: class:` — and where the config lives depends on it
